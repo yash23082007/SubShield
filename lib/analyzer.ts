@@ -279,8 +279,8 @@ export function analyze(raw: RawTransaction[]): AnalysisResult {
     return { ...t, ...n };
   });
 
-  // Only charges (positive spend) participate
-  const charges = normalized.filter((t) => t.amount > 0);
+  // Only charges (money out) participate — credits/payments/refunds excluded
+  const charges = normalized.filter((t) => t.amount > 0 && t.signedAmount < 0);
 
   // 2. Group by normalized merchant key
   const groupsMap = new Map<string, NormalizedTransaction[]>();

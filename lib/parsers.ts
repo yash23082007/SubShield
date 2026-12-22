@@ -73,22 +73,20 @@ export function parseAmount(raw: string): number | null {
     negative = true;
     s = s.slice(1, -1);
   }
-  s = s.replace(/[₹$€£¥,\s]/g, "");
-  // European format 1.234,56
-  if (/^\d{1,3}(\.\d{3})+,\d{2}$/.test(s)) {
+  s = s.replace(/[₹$€£¥\s]/g, "");
+  // European format: comma decimal with optional dot thousands (1.234,56 / 19,99)
+  if (/^-?\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s) || /^-?\d+,\d{1,2}$/.test(s)) {
     s = s.replace(/\./g, "").replace(",", ".");
   } else {
-    s = s.replace(",", "");
+    s = s.replace(/,/g, "");
   }
   s = s.replace(/[^\d.\-]/g, "");
-  if (s.startsWith("-")) {
-    negative = !negative; // explicit minus flips; treat "-" as sign of value
-    s = s.slice(1);
-  }
+  const hadMinus = s.startsWith("-");
+  if (hadMinus) s = s.slice(1);
   const n = parseFloat(s);
   if (Number.isNaN(n)) return null;
-  // Parentheses = negative; a leading minus already encoded -> keep magnitude sign handling simple:
-  return negative ? -Math.abs(n) : Math.abs(n) * (raw.trim().startsWith("-") ? -1 : 1);
+  const sign = (negative ? -1 : 1) * (hadMinus ? -1 : 1);
+  return sign * Math.abs(n);
 }
 
 /* ----------------------------------- CSV ---------------------------------- */
@@ -139,18 +137,28 @@ export function parseCSV(text: string): ParseResult {
     return { transactions: [], audit, warnings };
   }
 
-  const transactions: RawTransaction[] = [];
+  interface PendingRow {
+    i: number;
+    date: string;
+    description: string;
+    amount: number;
+    rawSigned: number;
+    explicitSpend: boolean | null;
+  }
+  const pending: PendingRow[] = [];
+
   result.data.forEach((row, i) => {
     const dateRaw = row[headers[dateIdx]] ?? "";
     const descRaw = (row[headers[descIdx]] ?? "").trim();
     let amount: number | null = null;
-    let signed = 0;
+    let rawSigned = 0;
+    let explicitSpend: boolean | null = null;
 
     if (amtIdx >= 0) {
       const v = parseAmount(row[headers[amtIdx]] ?? "");
       if (v !== null) {
         amount = Math.abs(v);
-        signed = v;
+        rawSigned = v;
         audit.push({
           rowIndex: i,
           field: headers[amtIdx],
@@ -165,12 +173,13 @@ export function parseCSV(text: string): ParseResult {
       const debit = d !== null ? Math.abs(d) : 0;
       const credit = c !== null ? Math.abs(c) : 0;
       amount = debit + credit;
-      signed = credit > 0 ? -credit : debit;
+      rawSigned = credit - debit;
+      explicitSpend = debit > credit;
       audit.push({
         rowIndex: i,
         field: "debit/credit",
         rawValue: `${row[headers[debitIdx] ?? ""] ?? ""} / ${row[headers[creditIdx] ?? ""] ?? ""}`,
-        normalizedValue: signed.toFixed(2),
+        normalizedValue: rawSigned.toFixed(2),
         rule: "debit-credit columns merged",
       });
     }
@@ -186,14 +195,35 @@ export function parseCSV(text: string): ParseResult {
       return;
     }
 
-    transactions.push({
-      id: `csv-${i}`,
-      date,
-      description: descRaw,
-      amount,
-      signedAmount: signed !== 0 ? signed : amount,
+    pending.push({ i, date, description: descRaw, amount, rawSigned, explicitSpend });
+  });
+
+  // Single amount column: banks disagree on sign convention, so adopt the
+  // dominant sign as "spend" and treat the minority sign as credits/payments.
+  let chargeNegative = true;
+  if (amtIdx >= 0) {
+    let neg = 0;
+    let pos = 0;
+    for (const p of pending) {
+      if (p.rawSigned < 0) neg++;
+      else pos++;
+    }
+    chargeNegative = neg >= pos;
+  }
+
+  const transactions: RawTransaction[] = pending.map((p) => {
+    const isSpend =
+      p.explicitSpend !== null
+        ? p.explicitSpend
+        : (p.rawSigned < 0) === chargeNegative;
+    return {
+      id: `csv-${p.i}`,
+      date: p.date,
+      description: p.description,
+      amount: p.amount,
+      signedAmount: isSpend ? -p.amount : p.amount,
       source: "csv",
-    });
+    };
   });
 
   if (transactions.length === 0 && warnings.length === 0) {
@@ -276,7 +306,7 @@ export async function parsePDF(file: File): Promise<PDFParseResult> {
         date,
         description: desc,
         amount: Math.abs(signed),
-        signedAmount: signed,
+        signedAmount: -Math.abs(signed),
         source: "pdf",
       });
       audit.push({
