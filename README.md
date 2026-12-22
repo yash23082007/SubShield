@@ -44,7 +44,7 @@ The average household leaks hundreds of dollars per year to subscription creep: 
 - **Next.js 16** (App Router, Turbopack) + **TypeScript** + **Tailwind CSS 4**
 - `papaparse` — CSV parsing · `pdfjs-dist` — client-side PDF text extraction (local worker in `public/`, zero CDN dependency)
 - `recharts` — spend visualizations · `lucide-react` — icons
-- `vitest` — 14 deterministic unit tests
+- `vitest` — 21 deterministic unit tests
 
 ## How It Differs From Existing Apps
 
@@ -67,7 +67,7 @@ The average household leaks hundreds of dollars per year to subscription creep: 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # vitest — 14 tests
+npm test         # vitest — 21 tests
 npm run build    # production build (fully static)
 npm run lint     # eslint
 ```
@@ -76,7 +76,7 @@ npm run lint     # eslint
 
 ```
  Test Files  1 passed (1)
-      Tests  14 passed (14)
+      Tests  21 passed (21)
 ```
 
 `npm run build` → ✓ Compiled successfully, zero TS/ESLint/Next.js errors. Route `/` prerenders as fully static content.
